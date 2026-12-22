@@ -7,6 +7,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
+      MADA_DOCUMENT_STORAGE: /app/document-storage
+      MADA_MAX_FILE_BYTES: ${MADA_MAX_FILE_BYTES:-20971520}
+      MADA_CHUNK_SIZE: ${MADA_CHUNK_SIZE:-1000}
+      MADA_CHUNK_OVERLAP: ${MADA_CHUNK_OVERLAP:-150}
+    volumes:
+      - type: bind
+        source: ${MADA_DOCUMENT_STORAGE:-./.mada-data}
+        target: /app/document-storage
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

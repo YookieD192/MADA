@@ -225,3 +225,4 @@ __marimo__/
 # Additional environment files
 .env.*
 !.env.example
+/.mada-data/
