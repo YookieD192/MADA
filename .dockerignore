@@ -1,0 +1,8 @@
+# Include only the dependency constraints and backend source used by the build.
+**
+!requirements.lock.txt
+!backend/
+backend/**
+!backend/__init__.py
+!backend/database.py
+!backend/main.py

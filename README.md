@@ -30,7 +30,7 @@ python -m pip install -e ".[dev]" -c requirements.lock.txt
 
 Команда установки добавляет Psycopg 3 с бинарным пакетом и python-dotenv в существующую `.venv`.
 
-## Запуск PostgreSQL
+## Настройка окружения
 
 Запустите Docker Desktop в режиме Linux-контейнеров. В корне проекта создайте локальный файл конфигурации.
 
@@ -40,34 +40,29 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 Замените заполнитель `POSTGRES_PASSWORD` в `.env` своим локальным паролем. Для общего файла Compose и Python подойдёт случайный пароль из букв и цифр. Уже установленные переменные окружения имеют приоритет над `.env`. Файл `.env` исключён из Git.
 
+## Запуск backend и PostgreSQL в Docker
+
 ```powershell
 docker compose config --quiet
-docker compose up -d --wait
+docker compose up -d --build --wait
 docker compose ps
-docker compose exec db psql -U mada -d mada -c "SELECT extversion FROM pg_extension WHERE extname = 'vector';"
 ```
 
-В `docker compose ps` сервис `db` должен иметь статус `healthy`. Если поменяли `POSTGRES_USER` или `POSTGRES_DB`, подставьте их значения вместо `mada` в команде `psql`. Порт по умолчанию — `127.0.0.1:5432`. Если он занят, задайте другой `POSTGRES_PORT` в `.env`.
+Оба сервиса должны иметь статус `healthy`. Backend доступен на `http://127.0.0.1:8000`. Контейнер запускает Uvicorn от непривилегированного пользователя. Проверка состояния backend использует `/health`, а доступность БД проверяется отдельно через `/health/db`.
 
-Именованный том `postgres_data` сохраняет данные между запусками. При первой инициализации пустого тома PostgreSQL выполняет `001_enable_pgvector.sql` и включает расширение `vector` в заданной базе. Если том был инициализирован раньше и расширения в нём нет, выполните тот же SQL-файл через `psql` с действующими учётными данными и именем базы.
+В сети Compose backend подключается по адресу `db:5432`. С компьютера разработчика Python и `psql` подключаются к опубликованному адресу `127.0.0.1:5432` по умолчанию. Если внешний порт БД занят, поменяйте `POSTGRES_PORT` в `.env`. Адрес и порт подключения backend внутри Docker останутся `db:5432`.
 
-```powershell
-docker compose exec db psql -U mada -d mada -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/001_enable_pgvector.sql
-```
+## Запуск только PostgreSQL и backend через .venv
 
-Параметры `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` задают начальную конфигурацию. Изменение этих переменных после инициализации тома не обновляет существующую базу или роль.
-
-Чтобы остановить PostgreSQL с сохранением данных, выполните `docker compose stop`. Для повторного запуска используйте `docker compose up -d --wait`.
-
-## Запуск backend
-
-В корне проекта выполните:
+После локальной установки зависимостей освободите порт `8000`, если backend уже запущен в Docker. Затем запустите PostgreSQL и локальный backend.
 
 ```powershell
+docker compose stop backend
+docker compose up -d --wait db
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
 ```
 
-По умолчанию сервер доступен на `http://127.0.0.1:8000`.
+## Проверка API
 
 | Маршрут | Назначение |
 | --- | --- |
@@ -82,7 +77,28 @@ docker compose exec db psql -U mada -d mada -v ON_ERROR_STOP=1 -f /docker-entryp
 ```powershell
 curl.exe -i http://127.0.0.1:8000/health
 curl.exe -i http://127.0.0.1:8000/health/db
+curl.exe -i http://127.0.0.1:8000/docs
 ```
+
+Для проверки отказа БД выполните `docker compose stop db` и повторите запросы к `/health` и `/health/db`. Восстановите БД командой `docker compose up -d --wait db`. После восстановления оба маршрута должны вернуть HTTP 200.
+
+## Остановка и данные PostgreSQL
+
+Остановите локальный Uvicorn через `Ctrl+C`, если он запущен. Для остановки контейнеров используйте `docker compose stop`. Для повторного запуска обоих сервисов выполните `docker compose up -d --wait`. Для запуска только PostgreSQL укажите сервис `db`.
+
+Именованный том `postgres_data` сохраняет данные между запусками. При первой инициализации пустого тома PostgreSQL выполняет `001_enable_pgvector.sql` и включает расширение `vector` в заданной базе.
+
+```powershell
+docker compose exec db psql -U mada -d mada -c "SELECT extversion FROM pg_extension WHERE extname = 'vector';"
+```
+
+Если поменяли `POSTGRES_USER` или `POSTGRES_DB`, подставьте их значения вместо `mada` в команде `psql`. Если том был инициализирован раньше и расширения в нём нет, выполните SQL-файл с действующими учётными данными и именем базы.
+
+```powershell
+docker compose exec db psql -U mada -d mada -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/001_enable_pgvector.sql
+```
+
+Параметры `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` задают начальную конфигурацию. Изменение этих переменных после инициализации тома не обновляет существующую базу или роль.
 
 ## Проверка проекта
 
@@ -109,7 +125,9 @@ Remove-Item Env:MADA_RUN_DB_TESTS
 
 - `backend/main.py` — приложение FastAPI и маршруты проверки состояния.
 - `backend/database.py` — конфигурация подключения и проверка PostgreSQL и pgvector.
-- `compose.yaml` — сервис PostgreSQL и том данных.
+- `compose.yaml` — сервисы backend и PostgreSQL и том данных.
+- `Dockerfile` — образ backend с зафиксированными runtime-зависимостями.
+- `.dockerignore` — список файлов, доступных при сборке образа.
 - `docker/postgres/init/001_enable_pgvector.sql` — включение расширения `vector`.
 - `.env.example` — шаблон локальной конфигурации.
 - `frontend/` — пакет для будущего пользовательского интерфейса.
