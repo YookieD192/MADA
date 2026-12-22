@@ -6,3 +6,12 @@ backend/**
 !backend/__init__.py
 !backend/database.py
 !backend/main.py
+!backend/documents/
+backend/documents/**
+!backend/documents/*.py
+!backend/migrations/
+backend/migrations/**
+!backend/migrations/*.py
+!backend/migrations/sql/
+backend/migrations/sql/**
+!backend/migrations/sql/[0-9][0-9][0-9]_*.sql

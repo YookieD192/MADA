@@ -1,12 +1,21 @@
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from backend.database import database_is_ready
+from backend.documents.exceptions import DocumentError
+from backend.documents.router import router as documents_router
 
 app = FastAPI(
     title="MADA",
     description="Multi-Agent Document Analyzer",
     version="0.1.0",
 )
+app.include_router(documents_router)
+
+
+@app.exception_handler(DocumentError)
+def document_error(request: Request, error: DocumentError) -> JSONResponse:
+    return JSONResponse(status_code=error.status_code, content={"detail": str(error)})
 
 
 @app.get("/health")

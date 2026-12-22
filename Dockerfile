@@ -7,7 +7,7 @@ WORKDIR /app
 
 RUN --mount=type=bind,source=requirements.lock.txt,target=/tmp/requirements.lock.txt \
     python -m pip install --no-cache-dir --constraint /tmp/requirements.lock.txt \
-        fastapi "psycopg[binary]" python-dotenv uvicorn
+        fastapi "psycopg[binary]" pypdf python-docx python-dotenv python-multipart uvicorn
 
 RUN groupadd --gid 10001 mada \
     && useradd --uid 10001 --gid mada --no-create-home --shell /usr/sbin/nologin mada
