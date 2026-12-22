@@ -1,5 +1,5 @@
 
-# MADA — Multi-Agent Document Analyzer
+# MADA - Multi-Agent Document Analyzer
 
 Мультиагентная система интеллектуального анализа документов
 с использованием LLM и RAG.
