@@ -1,10 +1,15 @@
+import json
 import os
+from contextlib import nullcontext
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
+import streamlit as st
 from psycopg.types.json import Jsonb
 from pydantic import SecretStr
+from streamlit.testing.v1 import AppTest
 
 from backend.analysis.agents import (
     AnalysisOutput,
@@ -19,6 +24,7 @@ from backend.main import app
 from backend.rag.embeddings import DIMENSIONS
 from backend.rag.router import get_embedding_provider, get_rag_service
 from backend.rag.schemas import SearchResult
+from frontend import api as frontend_api
 
 pytestmark = [
     pytest.mark.integration,
@@ -430,3 +436,136 @@ def test_previous_report_can_still_be_read(analysis):
     assert report["coverage_status"] == "partial"
     assert "Анализ частичный" in report["conclusion"]
     assert report["token_usage"] is None
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_streamlit_user_flow_against_fastapi(analysis, monkeypatch, fail):
+    client, project, other, connect, llm = analysis
+    if fail:
+        llm.replace[RequirementsOutput] = {"requirements": []}
+    downloaded = []
+    download_button = st.download_button
+
+    def capture_download(*args, data, **kwargs):
+        downloaded.append(json.loads(data))
+        return download_button(*args, data=data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture_download)
+    monkeypatch.setattr(
+        frontend_api,
+        "backend_client",
+        lambda: nullcontext(frontend_api.BackendClient(client)),
+    )
+    script = Path(__file__).resolve().parents[1] / "frontend" / "app.py"
+    ui = AppTest.from_file(str(script), default_timeout=20).run()
+    assert not ui.exception
+    ui.text_input(key="project_input").set_value(str(project))
+    ui.text_input(key="project_name").set_value("Проект для проверки")
+    ui.button[0].click().run()
+    assert not ui.exception and ui.sidebar.selectbox[0].value == str(project)
+
+    ui.sidebar.radio(key="page").set_value("Документы").run()
+    assert not ui.exception
+    assert {".pdf", ".docx", ".txt", ".md", ".markdown"} <= set(
+        ui.file_uploader(key="file-target").allowed_type
+    )
+    disclosure = "Назначить ответственного за хранение."
+    reserve = "Создавать резервные копии."
+    support = "Ответственный за хранение назначен."
+    for role, filename, content, button in (
+        ("target", "target.txt", f"{TARGET}\n{support}", "Загрузить документ"),
+        (
+            "standard",
+            "standard.md",
+            f"{STANDARD}\n{disclosure}\n{reserve}",
+            "Загрузить требования",
+        ),
+    ):
+        ui.file_uploader(key=f"file-{role}").upload(filename, content.encode())
+        next(widget for widget in ui.button if widget.label == button).click()
+        ui.run()
+        assert not ui.exception and ui.success
+    assert set(ui.dataframe[0].value["Файл"]) == {"target.txt", "standard.md"}
+    if not fail:
+        with connect() as db:
+            target_chunk, standard_chunk = (
+                db.execute(
+                    "SELECT id FROM document_chunks WHERE content LIKE %s",
+                    (f"%{quote}%",),
+                ).fetchone()[0]
+                for quote in (TARGET, STANDARD)
+            )
+        llm.replace[RequirementsOutput] = {
+            "requirements": [
+                {"chunk_id": standard_chunk, "quote": quote}
+                for quote in (STANDARD, disclosure, reserve)
+            ]
+        }
+        llm.replace[AnalysisOutput] = {
+            "findings": [
+                {
+                    "requirement_number": 1,
+                    "evidence": {"chunk_id": target_chunk, "quote": TARGET},
+                    "explanation": "Срок хранения слишком короткий.",
+                    "severity": "high",
+                }
+            ],
+            "satisfactions": [
+                {
+                    "requirement_number": 2,
+                    "evidence": {"chunk_id": target_chunk, "quote": support},
+                    "explanation": "В документе указан факт назначения ответственного.",
+                }
+            ],
+        }
+        llm.replace[VerificationOutput] = {"keep": [1], "keep_satisfied": [2]}
+
+    ui.sidebar.radio(key="page").set_value("Анализ").run()
+    assert not ui.exception
+    assert ui.multiselect[0].value and not ui.button(key="run_analysis").disabled
+    ui.button(key="run_analysis").click().run()
+    assert not ui.exception
+    assert ui.sidebar.radio(key="page").value == "Отчёты"
+    assert ui.download_button(key="download_report").label == "Скачать отчёт JSON"
+    report_id = ui.selectbox(key=f"reports-{project}").value
+    path = f"/projects/{project}/analyses/{report_id}"
+    report = client.get(path).json()
+    assert downloaded[-1] == report
+    assert report["status"] == ("failed" if fail else "completed")
+    if fail:
+        assert ui.error[0].value == "В выдержках не найдены явные требования."
+        assert not ui.metric
+    else:
+        assert {item.label: item.value for item in ui.metric} == {
+            "Выполнено": "1",
+            "Нарушено": "1",
+            "Не проверено": "1",
+        }
+        rendered = [element.value for element in ui.text]
+        assert TARGET in rendered
+        assert STANDARD in rendered
+        assert "Установить срок хранения три года." in rendered
+        with connect() as db:
+            assert db.execute("SELECT count(*) FROM chunk_embeddings").fetchone() == (
+                1,
+            )
+
+    # A new session can reopen the report by UUID, with FastAPI enforcing scope.
+    new_ui = AppTest.from_file(str(script), default_timeout=20).run()
+    new_ui.text_input(key="project_input").set_value(str(other))
+    new_ui.button[0].click().run()
+    new_ui.sidebar.radio(key="page").set_value("Отчёты").run()
+    new_ui.text_input(key="report_input").set_value(report_id)
+    new_ui.button[0].click().run()
+    assert not new_ui.exception
+    assert new_ui.error[0].value.startswith("Объект не найден")
+    assert not new_ui.download_button
+    new_ui.sidebar.radio(key="page").set_value("Рабочая область").run()
+    new_ui.text_input(key="project_input").set_value(str(project))
+    new_ui.button[0].click().run()
+    new_ui.sidebar.radio(key="page").set_value("Отчёты").run()
+    new_ui.text_input(key="report_input").set_value(report_id)
+    new_ui.button[0].click().run()
+    assert not new_ui.exception
+    assert new_ui.download_button(key="download_report")
+    assert downloaded[-1] == report

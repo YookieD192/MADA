@@ -1,4 +1,4 @@
-# Include only the dependency constraints and backend source used by the build.
+# Include only the dependency constraints and application files used by the builds.
 **
 !requirements.lock.txt
 !backend/
@@ -21,3 +21,9 @@ backend/migrations/**
 !backend/migrations/sql/
 backend/migrations/sql/**
 !backend/migrations/sql/[0-9][0-9][0-9]_*.sql
+!frontend/
+frontend/**
+!frontend/*.py
+!.streamlit/
+.streamlit/**
+!.streamlit/config.toml
