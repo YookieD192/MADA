@@ -15,6 +15,20 @@ jobs:
     name: Python checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      db:
+        image: pgvector/pgvector:0.8.2-pg16-bookworm
+        env:
+          POSTGRES_DB: mada_ci
+          POSTGRES_USER: mada_ci
+          POSTGRES_PASSWORD: local_ci_password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U mada_ci -d mada_ci"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
 
     steps:
       - name: Checkout repository
@@ -36,7 +50,22 @@ jobs:
         run: python -m pip check
 
       - name: Run tests
+        env:
+          HF_HUB_OFFLINE: "1"
         run: python -m pytest -v
+
+      - name: Run PostgreSQL integration tests
+        env:
+          HF_HUB_OFFLINE: "1"
+          MADA_RUN_DB_TESTS: "1"
+          POSTGRES_DB: mada_ci
+          POSTGRES_USER: mada_ci
+          POSTGRES_PASSWORD: local_ci_password
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: ${{ job.services.db.ports[5432] }}
+        run: |
+          python -m backend.migrations
+          python -m pytest -v -m integration
 
       - name: Run linting
         run: python -m ruff check .

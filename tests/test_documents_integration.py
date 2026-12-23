@@ -4,16 +4,8 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
-from psycopg import sql
 
-from backend.database import connect, load_database_config
-from backend.documents import router, service
-from backend.documents.config import DocumentSettings
 from backend.documents.repository import DocumentRepository
-from backend.documents.storage import FileDocumentStorage
-from backend.main import app
-from backend.migrations import migrate
 
 pytestmark = [
     pytest.mark.integration,
@@ -22,45 +14,6 @@ pytestmark = [
         reason="Set MADA_RUN_DB_TESTS=1 to test a real PostgreSQL database",
     ),
 ]
-
-
-@pytest.fixture
-def isolated_documents(monkeypatch, tmp_path):
-    db_config = load_database_config()
-    schema = sql.Identifier(f"mada_test_{uuid4().hex}")
-    with connect(db_config) as admin:
-        admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
-    storage = FileDocumentStorage(tmp_path / "originals")
-    documents = service.DocumentService(DocumentSettings(tmp_path), storage)
-
-    def connect_test(config):
-        connection = connect(config)
-        try:
-            connection.execute(sql.SQL("SET search_path TO {}, public").format(schema))
-            connection.commit()
-        except Exception:
-            connection.close()
-            raise
-        return connection
-
-    monkeypatch.setattr(service, "connect", connect_test)
-    app.dependency_overrides[router._service] = lambda: documents
-    try:
-        with connect_test(db_config) as db:
-            assert migrate(db) == ["001_enable_pgvector", "002_documents"]
-            assert migrate(db) == []
-            projects = [
-                db.execute(
-                    "INSERT INTO projects (name) VALUES (%s) RETURNING id", (name,)
-                ).fetchone()[0]
-                for name in ("test_project", "other_project")
-            ]
-        with TestClient(app) as client:
-            yield client, projects, storage, lambda: connect_test(db_config)
-    finally:
-        app.dependency_overrides.pop(router._service)
-        with connect(db_config) as admin:
-            admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
 
 def test_document_versions_are_scoped_and_idempotent(isolated_documents):
