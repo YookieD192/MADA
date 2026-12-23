@@ -1,3 +1,5 @@
+"""Показ результатов, источников, охвата анализа и экспорт ответа API."""
+
 import json
 from collections import Counter
 
@@ -19,6 +21,7 @@ SEVERITIES = {
 
 
 def _location(locator: dict) -> str:
+    """Представить координаты страницы, абзаца, ячейки или строк в читаемом виде."""
     if "page" in locator:
         return f"Страница {locator['page']}"
     if "paragraph" in locator:
@@ -90,6 +93,11 @@ def _coverage(report: dict) -> None:
 
 
 def show_report(report: dict) -> None:
+    """Отобразить report и дать скачать исходный JSON ответа API.
+
+    Показывает статусы, доказательства, предложения и сведения об охвате.
+    Для неудачного анализа отображает безопасный код ошибки.
+    """
     st.subheader("Отчёт об анализе")
     st.caption("UUID отчёта")
     st.code(report["id"], language=None, wrap_lines=True)

@@ -1,3 +1,5 @@
+"""Контракты обмена данными и реализация четырёх специализированных агентов."""
+
 from typing import Annotated
 
 from pydantic import Field
@@ -24,14 +26,20 @@ REQUIREMENT_LIMIT = 8
 
 
 class RequirementsInput(Structured):
+    """Нормативные выдержки, отобранные RAG."""
+
     sources: list[Excerpt]
 
 
 class RequirementsOutput(Structured):
+    """До восьми ссылок на дословные цитаты с проверяемыми обязательствами."""
+
     requirements: Annotated[list[QuoteReference], Field(max_length=REQUIREMENT_LIMIT)]
 
 
 class RequirementsAgent:
+    """Выделение проверяемых требований из нормативных выдержек."""
+
     system = (
         "Identify explicit, applicable normative clauses in the supplied sources."
         " Select up to eight distinct clauses that state checkable obligations."
@@ -42,20 +50,30 @@ class RequirementsAgent:
     )
 
     def run(self, llm: JsonLLM, data: RequirementsInput) -> RequirementsOutput:
+        """Передать llm нормативные выдержки из data и вернуть ссылки на требования.
+
+        Некорректный ответ или сбой провайдера приводит к AnalysisError.
+        """
         return llm.complete(self.system, data, RequirementsOutput)
 
 
 class AnalysisInput(Structured):
+    """Целевые выдержки и извлечённые нумерованные требования."""
+
     target: list[Excerpt]
     requirements: list[Requirement]
 
 
 class AnalysisOutput(Structured):
+    """Кандидаты в нарушения и подтверждения с доказательствами из целевого текста."""
+
     findings: Annotated[list[AnalysisFinding], Field(max_length=8)]
     satisfactions: Annotated[list[AssessmentEvidence], Field(max_length=8)]
 
 
 class AnalysisAgent:
+    """Сопоставление требований с выдержками из проверяемого документа."""
+
     system = (
         "Check each numbered requirement. Put explicit conflicts in findings"
         " and obligations fully supported by the target excerpts in satisfactions."
@@ -72,19 +90,30 @@ class AnalysisAgent:
     )
 
     def run(self, llm: JsonLLM, data: AnalysisInput) -> AnalysisOutput:
+        """Передать llm выдержки цели и требования из data.
+
+        Возвращает кандидатов в нарушения и подтверждения. Сбой провайдера
+        или невалидный ответ приводит к AnalysisError.
+        """
         return llm.complete(self.system, data, AnalysisOutput)
 
 
 class CorrectionInput(Structured):
+    """Извлечённые требования и кандидаты в нарушения с номерами."""
+
     requirements: list[Requirement]
     findings: list[NumberedFinding]
 
 
 class CorrectionOutput(Structured):
+    """Предложения исправлений с привязкой к номерам кандидатов."""
+
     corrections: Annotated[list[Correction], Field(max_length=8)]
 
 
 class CorrectionAgent:
+    """Подготовка одного предложения исправления для каждого кандидата в нарушение."""
+
     system = (
         "Propose one concrete edit per finding, with at most 1200 characters."
         " Refer to the finding number and do not invent facts or obligations."
@@ -93,6 +122,11 @@ class CorrectionAgent:
     )
 
     def run(self, llm: JsonLLM, data: CorrectionInput) -> dict[int, str]:
+        """Вернуть предложения llm по номерам кандидатов из data.
+
+        Отсутствующие или повторяющиеся номера и сбой провайдера
+        приводят к AnalysisError.
+        """
         result = llm.complete(self.system, data, CorrectionOutput)
         suggestions = {
             item.finding_number: item.suggestion for item in result.corrections
@@ -105,6 +139,8 @@ class CorrectionAgent:
 
 
 class VerificationInput(Structured):
+    """Выдержки, требования, кандидаты и предложения для перепроверки."""
+
     requirements: list[Requirement]
     target: list[Excerpt]
     findings: list[NumberedFinding]
@@ -113,11 +149,15 @@ class VerificationInput(Structured):
 
 
 class VerificationOutput(Structured):
+    """Разрешённые номера нарушений и подтверждённых требований."""
+
     keep: Annotated[list[ItemNumber], Field(max_length=8)]
     keep_satisfied: Annotated[list[ItemNumber], Field(max_length=8)]
 
 
 class VerificationAgent:
+    """Отбор выводов, подкреплённых целевыми выдержками и нормативными требованиями."""
+
     system = (
         "Keep only finding numbers whose target quote supports the explanation and"
         " severity, and whose suggested edit follows the quoted requirement."
@@ -129,6 +169,11 @@ class VerificationAgent:
     )
 
     def run(self, llm: JsonLLM, data: VerificationInput) -> VerificationOutput:
+        """Перепроверить с llm кандидатов и предложения из data.
+
+        Возвращает принятые номера выводов. Номер вне переданных кандидатов
+        или сбой провайдера приводит к AnalysisError.
+        """
         result = llm.complete(self.system, data, VerificationOutput)
         if not set(result.keep) <= {item.number for item in data.findings} or not set(
             result.keep_satisfied

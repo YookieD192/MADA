@@ -1,3 +1,5 @@
+"""Локальный вывод multilingual E5 через ONNX Runtime с ленивой загрузкой модели."""
+
 import os
 from collections.abc import Iterator, Sequence
 from itertools import batched
@@ -25,6 +27,12 @@ _REVISION = "ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3"
 
 
 class E5Encoder:
+    """Кодировщик на основе подготовленных токенизатора и сессии ONNX Runtime.
+
+    Токенизатор работает без автоматического усечения. Отсутствие нужных
+    служебных токенов приводит к EmbeddingUnavailable.
+    """
+
     def __init__(self, tokenizer: Tokenizer, session: ort.InferenceSession) -> None:
         self.tokenizer = tokenizer
         tokenizer.no_truncation()
@@ -40,6 +48,12 @@ class E5Encoder:
     def windows(
         self, texts: Sequence[str], kind: EmbeddingKind
     ) -> Iterator[tuple[int, list[int], int]]:
+        """Преобразовать texts в окна токенов для типа ввода kind.
+
+        Выдаёт тройки из индекса текста, идентификаторов токенов и веса окна.
+        Длинный фрагмент делится на окна, длинный запрос вызывает QueryTooLong.
+        Несовместимая токенизация префикса вызывает EmbeddingUnavailable.
+        """
         prefix = f"{kind}:"
         prefix_ids = self.tokenizer.encode(prefix, add_special_tokens=False).ids
         capacity = MAX_TOKENS - len(prefix_ids) - 2
@@ -58,6 +72,12 @@ class E5Encoder:
                 yield index, [self.start, *prefix_ids, *window, self.end], len(window)
 
     def embed(self, texts: Sequence[str], kind: EmbeddingKind) -> list[Vector]:
+        """Получить по одному нормализованному вектору E5 на текст из texts.
+
+        kind различает запросы и фрагменты. Векторы окон усредняются
+        с учётом их веса. Неожиданная форма или нулевая норма результата
+        приводит к EmbeddingUnavailable.
+        """
         totals = np.zeros((len(texts), DIMENSIONS), dtype=np.float64)
         for batch in batched(self.windows(texts, kind), BATCH_SIZE):
             width = max(len(ids) for _, ids, _ in batch)
@@ -83,6 +103,8 @@ class E5Encoder:
 
 class E5Provider:
     # Changes to weights or pooling require a new identifier and reindexing.
+    """Провайдер фиксированной ревизии E5 с ленивой загрузкой под блокировкой."""
+
     model_id = f"{_MODEL}@{_REVISION}:mean-v1"
 
     def __init__(self) -> None:
@@ -113,6 +135,13 @@ class E5Provider:
         return E5Encoder(tokenizer, session)
 
     def embed(self, texts: Sequence[str], kind: EmbeddingKind) -> list[Vector]:
+        """Закодировать texts как запросы или фрагменты в зависимости от kind.
+
+        Возвращает векторы в порядке входных текстов. При первом обращении
+        загружает токенизатор и ONNX из кеша или Hugging Face Hub.
+        Слишком длинный запрос вызывает QueryTooLong. Ошибки загрузки
+        или вывода приводят к EmbeddingUnavailable.
+        """
         try:
             with self._lock:
                 if self._encoder is None:

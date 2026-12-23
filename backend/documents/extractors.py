@@ -1,3 +1,5 @@
+"""Извлечение текста из PDF, DOCX, TXT и Markdown в дочернем процессе."""
+
 import io
 import json
 import os
@@ -24,6 +26,12 @@ _ZIP_MAGIC = b"PK\x03\x04"
 
 
 def extract(data: bytes, format: str) -> list[Segment]:
+    """Извлечь упорядоченные сегменты из байтов data указанного format.
+
+    Формат передаётся как pdf, docx, txt или md. Возвращает сегменты
+    с координатами источника. DocumentError сообщает о недоступности
+    парсера или о документе, который не удалось обработать в заданных пределах.
+    """
     if not _PARSER_SLOTS.acquire(blocking=False):
         raise DocumentError(503, "Document parsers are busy")
     try:
@@ -74,6 +82,7 @@ def _pdf_segments(data: bytes) -> Iterator[Segment]:
 
 
 def _validate_docx_archive(data: bytes) -> None:
+    """Проверить структуру и предельный распакованный размер архива DOCX."""
     if not data.startswith(_ZIP_MAGIC):
         raise DocumentError(422, "Invalid DOCX signature")
     with ZipFile(io.BytesIO(data)) as archive:
@@ -151,6 +160,7 @@ def _text_segments(data: bytes, format: str) -> Iterator[Segment]:
 
 
 def _extract_segments(data: bytes, format: str) -> list[Segment]:
+    """Выбрать парсер для format и ограничить объём извлечённых сегментов."""
     if format == "pdf":
         segments = _pdf_segments(data)
     elif format == "docx":
@@ -178,6 +188,7 @@ def _extract_segments(data: bytes, format: str) -> list[Segment]:
 
 
 def _run_worker() -> None:
+    """Прочитать оригинал из stdin и записать результат разбора в stdout как JSON."""
     if sys.platform == "linux":
         import resource
 

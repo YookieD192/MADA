@@ -1,3 +1,5 @@
+"""Командная строка для миграций PostgreSQL и создания проекта."""
+
 import argparse
 
 import psycopg
@@ -7,6 +9,11 @@ from backend.migrations import migrate
 
 
 def main() -> None:
+    """Разобрать аргументы, применить миграции и при необходимости создать проект.
+
+    UUID созданного проекта выводится в stdout. Некорректная команда или
+    ошибка подключения завершают запуск через SystemExit.
+    """
     parser = argparse.ArgumentParser(description="Apply MADA database migrations")
     parser.add_argument("--create-project", metavar="NAME")
     args = parser.parse_args()

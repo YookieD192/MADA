@@ -1,3 +1,5 @@
+"""Координация выборки, четырёх агентов, проверки цитат и записи отчёта."""
+
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -41,6 +43,10 @@ def _excerpts(sources: list[SourceExcerpt]) -> list[Excerpt]:
 
 
 def _resolve(reference: QuoteReference, sources: dict[UUID, SourceExcerpt]) -> Citation:
+    """Сопоставить цитату с переданным фрагментом и вернуть её координаты.
+
+    Ссылка за пределами выборки или недословная цитата приводят к AnalysisError.
+    """
     source = sources.get(reference.chunk_id)
     if source is None or reference.quote not in source.content:
         raise invalid_output()
@@ -54,6 +60,8 @@ def _resolve(reference: QuoteReference, sources: dict[UUID, SourceExcerpt]) -> C
 
 
 class AnalysisOrchestrator:
+    """Оркестратор анализа с сервисом поиска rag и JSON-клиентом llm."""
+
     def __init__(self, rag: RagService, llm: JsonLLM) -> None:
         self.rag = rag
         self.llm = llm
@@ -65,6 +73,12 @@ class AnalysisOrchestrator:
         target: list[SourceExcerpt],
     ) -> tuple[list[SourceExcerpt], AnalysisCoverage]:
         # Search sampled target topics and explicit normative language.
+        """Отобрать через RAG нормативные выдержки из version_ids проекта project_id.
+
+        Использует темы из начала выборки target и запрос об обязательствах.
+        Возвращает выдержки и сведения об охвате. Неизвестная или неиндексированная
+        версия и сбой поиска приводят к AnalysisError.
+        """
         queries = [item.content[:100].strip() for item in target[:3]]
         queries.append(
             "Обязательные требования, критерии, ограничения, запреты и нормы"
@@ -130,6 +144,13 @@ class AnalysisOrchestrator:
         )
 
     def run(self, project_id: UUID, request: AnalysisRequest) -> AnalysisReport:
+        """Выполнить анализ request в пределах project_id и сохранить AnalysisReport.
+
+        Загружает ограниченный целевой контекст, выделяет требования, проверяет
+        выводы агентов и записывает охват выборки и статистику токенов.
+        После определения цели при сбое сохраняет отчёт failed, если запись
+        возможна, и возбуждает AnalysisError с UUID сохранённого отчёта.
+        """
         with repository() as db:
             document_id, total, target, limited = db.target(
                 project_id, request.version_id
@@ -196,6 +217,11 @@ class AnalysisOrchestrator:
     def _assess(
         self, target: list[SourceExcerpt], sources: list[SourceExcerpt]
     ) -> tuple[list[AssessedRequirement], list[Finding]]:
+        """Выделить проверяемые требования и сопоставить их с целевыми выдержками.
+
+        Возвращает оценки требований и проверенные несоответствия. Отсутствие
+        нормативных выдержек или явных требований приводит к AnalysisError.
+        """
         if not sources:
             raise AnalysisError(
                 422, "no_requirement_sources", "No requirement excerpts found"
@@ -224,6 +250,7 @@ class AnalysisOrchestrator:
         target: list[SourceExcerpt],
         analysis: AnalysisOutput,
     ) -> tuple[list[AssessedRequirement], list[Finding]]:
+        """Проверить цитаты кандидатов, подготовить правки и перепроверить выводы."""
         by_number = {item.number: item for item in requirements}
         sources = {item.chunk_id: item for item in target}
         numbered = [
@@ -284,6 +311,7 @@ class AnalysisOrchestrator:
         findings: list[Finding],
         satisfied: dict[int, tuple[Citation, str]],
     ) -> list[AssessedRequirement]:
+        """Назначить статусы по доказательствам с приоритетом нарушений."""
         violations = {}
         for finding in findings:
             violations.setdefault(finding.requirement.number, finding)

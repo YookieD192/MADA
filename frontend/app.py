@@ -1,3 +1,5 @@
+"""Точка входа Streamlit и интерфейс работы с проектами, документами и отчётами."""
+
 from dataclasses import dataclass, field
 from math import ceil
 from uuid import UUID
@@ -15,12 +17,15 @@ FORMATS = ["pdf", "docx", "txt", "md", "markdown"]
 
 @dataclass
 class Project:
+    """Идентификатор проекта, имя и локальное состояние текущего сеанса Streamlit."""
+
     id: str
     name: str
     purposes: dict[str, str] = field(default_factory=dict)
     reports: list[str] = field(default_factory=list)
 
     def remember_report(self, report_id: str) -> None:
+        """Добавить report_id в список открытых отчётов, пропуская дубликаты."""
         if report_id not in self.reports:
             self.reports.insert(0, report_id)
 
@@ -93,6 +98,7 @@ def _workspace(
 def _upload(
     api: BackendClient, project: Project, purpose: str, max_file_bytes: int
 ) -> None:
+    """Проверить точный размер файла перед отправкой в REST API."""
     target = purpose == "target"
     whole_mib, remaining_bytes = divmod(max_file_bytes, MIB)
     if remaining_bytes:
@@ -184,6 +190,7 @@ def _open_after_analysis(project: Project, report_id: str) -> None:
 
 
 def _analysis(api: BackendClient, project: Project) -> None:
+    """Выбрать версии проекта, индексировать нормативы и запросить анализ."""
     st.title("Новый анализ")
     st.write("Сравните последнюю версию документа с выбранными нормативными версиями.")
     documents = api.list_documents(project.id)
@@ -270,6 +277,7 @@ def _analysis(api: BackendClient, project: Project) -> None:
 
 
 def _reports(api: BackendClient, project: Project) -> None:
+    """Открыть сохранённый отчёт проекта по UUID или из истории сеанса."""
     st.title("Отчёты")
     report = None
     selection_key = f"reports-{project.id}"
@@ -305,6 +313,7 @@ def _reports(api: BackendClient, project: Project) -> None:
 
 
 def main() -> None:
+    """Настроить Streamlit и вызвать API из выбранной страницы."""
     st.set_page_config(page_title="MADA · Анализ документов", layout="wide")
     projects: dict[str, Project] = st.session_state.setdefault("projects", {})
     if next_page := st.session_state.pop("next_page", None):

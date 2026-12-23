@@ -1,3 +1,5 @@
+"""Подготовка оригиналов, разбиение текста и транзакционное версионирование."""
+
 import hashlib
 import logging
 import unicodedata
@@ -28,12 +30,15 @@ _FORMATS = {
 
 
 class DocumentService:
+    """Сервис документов с конфигурацией settings и хранилищем storage."""
+
     def __init__(self, settings: DocumentSettings, storage: DocumentStorage) -> None:
         self.settings = settings
         self.storage = storage
 
     @contextmanager
     def repository(self) -> Iterator[DocumentRepository]:
+        """Открыть транзакцию и преобразовать ошибки PostgreSQL в DocumentError."""
         try:
             with connect(load_database_config()) as connection:
                 yield DocumentRepository(connection)
@@ -41,6 +46,7 @@ class DocumentService:
             raise DocumentError(503, "Document database is unavailable") from None
 
     def _prepare(self, filename: str, data: bytes) -> PreparedDocument:
+        """Проверить имя и байты файла, затем подготовить текст и фрагменты версии."""
         if (
             not 1 <= len(filename) <= 255
             or filename != filename.strip()
@@ -73,6 +79,7 @@ class DocumentService:
         item: PreparedDocument,
         data: bytes,
     ) -> VersionMetadata:
+        """Сохранить оригинал и попытаться удалить его при ошибке вставки версии."""
         try:
             key = self.storage.save(data)
         except OSError:
@@ -93,6 +100,14 @@ class DocumentService:
         data: bytes,
         document_id: UUID | None = None,
     ) -> tuple[VersionMetadata, bool]:
+        """Загрузить байты data с именем filename в проект project_id.
+
+        Если document_id указан, версия добавляется к существующему документу.
+        Возвращает метаданные и признак создания. При повторе исходных байтов
+        возвращаются метаданные существующей версии и False.
+        DocumentError описывает ошибки валидации, доступа к проекту,
+        разбора, сохранения оригинала или работы PostgreSQL.
+        """
         item = self._prepare(filename, data)
         with self.repository() as repository:
             if document_id is None:
@@ -107,15 +122,18 @@ class DocumentService:
         return version, True
 
     def list_documents(self, project_id: UUID) -> list[DocumentMetadata]:
+        """Вернуть метаданные документов project_id с последней версией каждого."""
         with self.repository() as repository:
             return repository.list_documents(project_id)
 
     def get_document(self, project_id: UUID, document_id: UUID) -> DocumentMetadata:
+        """Получить метаданные document_id в project_id или сообщить DocumentError."""
         with self.repository() as repository:
             return repository.get_document(project_id, document_id)
 
     def list_versions(
         self, project_id: UUID, document_id: UUID
     ) -> list[VersionMetadata]:
+        """Вернуть версии document_id внутри project_id в порядке номера версии."""
         with self.repository() as repository:
             return repository.list_versions(project_id, document_id)

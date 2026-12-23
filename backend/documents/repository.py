@@ -1,3 +1,5 @@
+"""Запросы PostgreSQL для проектов, документов, версий и фрагментов."""
+
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -27,6 +29,8 @@ _DOCUMENT_QUERY = f"""
 
 @dataclass(frozen=True)
 class PreparedDocument:
+    """Проверенные метаданные, полный текст и фрагменты перед записью версии."""
+
     filename: str
     format: str
     size_bytes: int
@@ -36,10 +40,13 @@ class PreparedDocument:
 
 
 class DocumentRepository:
+    """Запросы документов в транзакции переданного подключения PostgreSQL."""
+
     def __init__(self, connection: Connection) -> None:
         self.connection = connection
 
     def require_project(self, project_id: UUID) -> None:
+        """Проверить существование project_id или сообщить DocumentError 404."""
         if (
             self.connection.execute(
                 "SELECT 1 FROM projects WHERE id = %s", (project_id,)
@@ -51,6 +58,11 @@ class DocumentRepository:
     def require_document(
         self, project_id: UUID, document_id: UUID, *, lock: bool = False
     ) -> None:
+        """Проверить принадлежность document_id проекту project_id.
+
+        При lock=True блокирует строку до завершения транзакции. Отсутствие
+        документа в проекте приводит к DocumentError со статусом 404.
+        """
         query = "SELECT 1 FROM documents WHERE project_id = %s AND id = %s"
         if lock:
             query += " FOR UPDATE"
@@ -58,6 +70,11 @@ class DocumentRepository:
             raise DocumentError(404, "Document not found in this project")
 
     def create_document(self, project_id: UUID, sha256: str) -> tuple[UUID, bool]:
+        """Создать документ или получить существующий по project_id и начальному sha256.
+
+        Возвращает UUID и признак создания. Если конфликтующая запись исчезла,
+        возбуждается DocumentError со статусом 409.
+        """
         row = self.connection.execute(
             "INSERT INTO documents (project_id, initial_sha256) VALUES (%s, %s) "
             "ON CONFLICT (project_id, initial_sha256) DO NOTHING RETURNING id",
@@ -74,6 +91,7 @@ class DocumentRepository:
         return existing[0], False
 
     def version_by_hash(self, document_id: UUID, sha256: str) -> VersionMetadata | None:
+        """Найти версию document_id с данным sha256 либо вернуть None."""
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
                 f"SELECT {_METADATA_FIELDS} FROM document_versions "
@@ -86,6 +104,11 @@ class DocumentRepository:
     def insert_version(
         self, document_id: UUID, item: PreparedDocument, storage_key: str
     ) -> VersionMetadata:
+        """Записать следующую версию document_id и её фрагменты из item.
+
+        Связывает версию с оригиналом storage_key и возвращает её метаданные.
+        Вызывающая сторона обеспечивает сериализацию записи версий.
+        """
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
                 """
@@ -122,6 +145,10 @@ class DocumentRepository:
         return version
 
     def list_documents(self, project_id: UUID) -> list[DocumentMetadata]:
+        """Вернуть документы project_id с последними версиями в порядке создания.
+
+        Неизвестный project_id приводит к DocumentError со статусом 404.
+        """
         self.require_project(project_id)
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
@@ -130,6 +157,10 @@ class DocumentRepository:
             return [DocumentMetadata.model_validate(row) for row in cursor]
 
     def get_document(self, project_id: UUID, document_id: UUID) -> DocumentMetadata:
+        """Вернуть документ document_id с последней версией внутри project_id.
+
+        DocumentError со статусом 404 означает отсутствие документа в проекте.
+        """
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
                 _DOCUMENT_QUERY + " AND d.id = %s", (project_id, document_id)
@@ -142,6 +173,10 @@ class DocumentRepository:
     def list_versions(
         self, project_id: UUID, document_id: UUID
     ) -> list[VersionMetadata]:
+        """Вернуть версии document_id по возрастанию номера внутри project_id.
+
+        DocumentError со статусом 404 означает отсутствие документа в проекте.
+        """
         self.require_document(project_id, document_id)
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
