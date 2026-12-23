@@ -303,6 +303,23 @@ python -m pytest -v tests/test_rag_real_model.py
 Remove-Item Env:MADA_RUN_MODEL_TESTS
 ```
 
+## Профилирование производительности
+
+Скрипт `scripts/profile_mada.py` измеряет реальные функции извлечения и разбиения текста на синтетических файлах. Обычное время, статистика cProfile и память tracemalloc собираются раздельно.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\profile_mada.py
+```
+
+Для проверки RAG нужен запущенный PostgreSQL с pgvector в схеме `public` и уже заполненный кеш E5. Скрипт создаёт отдельную схему PostgreSQL и каталог оригиналов, удаляет их после прогона и использует E5 в офлайн-режиме.
+
+```powershell
+docker compose up -d --wait db
+.\.venv\Scripts\python.exe scripts\profile_mada.py --rag
+```
+
+Результаты каждого прогона сохраняются в отдельный каталог `docs/_build/profiling/`. Методика, результаты и ограничения приведены в [отчёте о профилировании](docs/performance-analysis.md).
+
 ## Структура проекта
 
 - `backend/main.py` — приложение FastAPI и маршруты проверки состояния.
