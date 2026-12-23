@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from backend.analysis import repository as analysis_repository
 from backend.database import connect, load_database_config
 from backend.documents import router, service
 from backend.documents.config import DocumentSettings
@@ -34,6 +35,7 @@ def isolated_documents(monkeypatch, tmp_path):
 
     monkeypatch.setattr(service, "connect", connect_test)
     monkeypatch.setattr(rag_service, "connect", connect_test)
+    monkeypatch.setattr(analysis_repository, "connect", connect_test)
     app.dependency_overrides[router._service] = lambda: documents
     try:
         with connect_test(db_config) as db:
@@ -41,6 +43,7 @@ def isolated_documents(monkeypatch, tmp_path):
                 "001_enable_pgvector",
                 "002_documents",
                 "003_chunk_embeddings",
+                "004_analysis_reports",
             ]
             assert migrate(db) == []
             projects = [

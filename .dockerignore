@@ -6,6 +6,9 @@ backend/**
 !backend/__init__.py
 !backend/database.py
 !backend/main.py
+!backend/analysis/
+backend/analysis/**
+!backend/analysis/*.py
 !backend/documents/
 backend/documents/**
 !backend/documents/*.py
