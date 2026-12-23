@@ -27,6 +27,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "coverage==7.13.4",
     "pytest",
     "ruff",
 ]
@@ -42,6 +43,12 @@ include = ["backend*", "frontend*"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 markers = ["integration: tests requiring a real PostgreSQL database with pgvector"]
+
+[tool.coverage.run]
+source = ["backend", "frontend"]
+
+[tool.coverage.report]
+precision = 2
 
 [tool.ruff]
 target-version = "py312"

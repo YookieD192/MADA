@@ -12,9 +12,13 @@ from pydantic import SecretStr
 from streamlit.testing.v1 import AppTest
 
 from backend.analysis.agents import (
+    AnalysisInput,
     AnalysisOutput,
+    CorrectionInput,
     CorrectionOutput,
+    RequirementsInput,
     RequirementsOutput,
+    VerificationInput,
     VerificationOutput,
 )
 from backend.analysis.llm import DeepSeekClient, DeepSeekConfig
@@ -438,6 +442,64 @@ def test_previous_report_can_still_be_read(analysis):
     assert report["token_usage"] is None
 
 
+def test_completed_report_persists_usage_across_agent_calls(analysis):
+    client, project, _, connect, llm = analysis
+    target = upload(client, project, TARGET)["id"]
+    standard = upload(client, project, STANDARD)["id"]
+    index(client, project, standard)
+    stages = [
+        (RequirementsInput, RequirementsOutput, (10, 4)),
+        (AnalysisInput, AnalysisOutput, None),
+        (CorrectionInput, CorrectionOutput, (20, 7)),
+        (VerificationInput, VerificationOutput, (25, 3)),
+    ]
+
+    def handle(request):
+        stage_input, stage_output, usage = stages[len(llm.calls)]
+        system, user = json.loads(request.content)["messages"]
+        data = stage_input.model_validate_json(user["content"])
+        completion = llm.complete(system["content"], data, stage_output)
+        body = {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": completion.model_dump_json()},
+                }
+            ]
+        }
+        if usage is not None:
+            prompt, answer = usage
+            body["usage"] = {
+                "prompt_tokens": prompt,
+                "completion_tokens": answer,
+                "total_tokens": prompt + answer,
+            }
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        app.dependency_overrides[get_llm] = lambda: DeepSeekClient(
+            http, DeepSeekConfig(SecretStr("mock-token"))
+        )
+        response = analyze(client, project, target, [standard])
+
+    assert response.status_code == 201, response.json()
+    report = response.json()
+    assert report["token_usage"] == {
+        "calls": 4,
+        "calls_with_usage": 3,
+        "input_tokens": 55,
+        "output_tokens": 14,
+        "total_tokens": 69,
+    }
+    with connect() as db:
+        (stored_usage,) = db.execute(
+            "SELECT report->'token_usage' FROM analysis_reports WHERE id = %s",
+            (report["id"],),
+        ).fetchone()
+    assert stored_usage == report["token_usage"]
+    assert client.get(f"/projects/{project}/analyses/{report['id']}").json() == report
+
+
 @pytest.mark.parametrize("fail", [False, True])
 def test_streamlit_user_flow_against_fastapi(analysis, monkeypatch, fail):
     client, project, other, connect, llm = analysis
@@ -569,3 +631,20 @@ def test_streamlit_user_flow_against_fastapi(analysis, monkeypatch, fail):
     assert not new_ui.exception
     assert new_ui.download_button(key="download_report")
     assert downloaded[-1] == report
+
+    if not fail:
+        downloads_before_lookup = len(downloaded)
+        for invalid_id, message in (
+            (str(uuid4()), "Объект не найден"),
+            ("invalid-uuid", "Введите действительный UUID"),
+        ):
+            new_ui.text_input(key="report_input").set_value(invalid_id)
+            new_ui.button[0].click().run()
+            assert not new_ui.exception
+            assert new_ui.error[0].value.startswith(message)
+            assert not new_ui.download_button
+            assert len(downloaded) == downloads_before_lookup
+        new_ui.text_input(key="report_input").set_value(report_id)
+        new_ui.button[0].click().run()
+        assert not new_ui.exception and not new_ui.error
+        assert downloaded[-1] == report
