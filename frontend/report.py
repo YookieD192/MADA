@@ -37,10 +37,10 @@ def _citation(title: str, citation: dict | None) -> None:
         return
     st.markdown(f"**{title}**")
     st.text(citation["quote"])
-    st.caption(
-        f"{_location(citation['source_locator'])} · Версия {citation['version_id']}"
-    )
-    st.caption(f"Документ {citation['document_id']} · Фрагмент {citation['chunk_id']}")
+    st.caption(_location(citation["source_locator"]))
+    st.caption(f"Документ · {citation['document_id']}")
+    st.caption(f"Версия · {citation['version_id']}")
+    st.caption(f"Фрагмент · {citation['chunk_id']}")
 
 
 def _coverage(report: dict) -> None:
@@ -91,7 +91,9 @@ def _coverage(report: dict) -> None:
 
 def show_report(report: dict) -> None:
     st.subheader("Отчёт об анализе")
-    st.caption(f"UUID отчёта · {report['id']}  |  Версия цели · {report['version_id']}")
+    st.caption("UUID отчёта")
+    st.code(report["id"], language=None, wrap_lines=True)
+    st.caption(f"Версия цели · {report['version_id']}")
     st.download_button(
         "Скачать отчёт JSON",
         data=json.dumps(report, ensure_ascii=False, indent=2),

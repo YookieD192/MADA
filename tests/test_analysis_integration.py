@@ -590,6 +590,8 @@ def test_streamlit_user_flow_against_fastapi(analysis, monkeypatch, fail):
     assert ui.sidebar.radio(key="page").value == "Отчёты"
     assert ui.download_button(key="download_report").label == "Скачать отчёт JSON"
     report_id = ui.selectbox(key=f"reports-{project}").value
+    assert ui.code[0].value == report_id
+    assert ui.code[0].proto.wrap_lines
     path = f"/projects/{project}/analyses/{report_id}"
     report = client.get(path).json()
     assert downloaded[-1] == report

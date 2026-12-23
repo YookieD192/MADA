@@ -1,8 +1,10 @@
 from dataclasses import dataclass, field
+from math import ceil
 from uuid import UUID
 
 import streamlit as st
 
+from backend.documents.config import MIB, load_settings
 from frontend.api import BackendClient, BackendError, backend_client
 from frontend.report import show_report
 
@@ -67,7 +69,7 @@ def _workspace(
         with st.container(border=True):
             st.subheader("Активный проект")
             st.text(project.name)
-            st.code(project.id, language=None)
+            st.code(project.id, language=None, wrap_lines=True)
             st.button(
                 "Перейти к документам",
                 icon=":material/folder_open:",
@@ -88,13 +90,22 @@ def _workspace(
         )
 
 
-def _upload(api: BackendClient, project: Project, purpose: str) -> None:
+def _upload(
+    api: BackendClient, project: Project, purpose: str, max_file_bytes: int
+) -> None:
     target = purpose == "target"
+    whole_mib, remaining_bytes = divmod(max_file_bytes, MIB)
+    if remaining_bytes:
+        limit = f"{max_file_bytes:,} байт".replace(",", " ")
+    else:
+        limit = f"{whole_mib} МиБ"
     with st.form(f"upload-{project.id}-{purpose}", clear_on_submit=True, border=False):
+        st.caption(f"Максимальный размер файла — {limit}.")
         file = st.file_uploader(
             "Файл для анализа" if target else "Файл с требованиями",
             type=FORMATS,
             key=f"file-{purpose}",
+            max_upload_size=ceil(max_file_bytes / MIB),
         )
         submitted = st.form_submit_button(
             "Загрузить документ" if target else "Загрузить требования", type="primary"
@@ -103,25 +114,35 @@ def _upload(api: BackendClient, project: Project, purpose: str) -> None:
         if file is None:
             st.warning("Выберите файл для загрузки.")
             return
+        if file.size > max_file_bytes:
+            st.error(f"Превышен лимит загрузки. Допустимо не более {limit}.")
+            return
         try:
             with st.spinner("Backend извлекает текст документа…"):
                 version = api.upload(project.id, file.name, file.getvalue())
         except BackendError as error:
             st.error(str(error))
         else:
-            project.purposes[version["document_id"]] = purpose
+            document_id = version["document_id"]
+            project.purposes.pop(document_id, None)
+            project.purposes[document_id] = purpose
             st.success("Документ доступен в проекте.")
 
 
 def _documents(api: BackendClient, project: Project) -> None:
     st.title("Документы")
     st.caption("PDF с текстовым слоем, DOCX, TXT и Markdown")
-    with st.container(border=True):
-        targets, standards = st.tabs(["Для анализа", "С требованиями"])
-        with targets:
-            _upload(api, project, "target")
-        with standards:
-            _upload(api, project, "standard")
+    try:
+        max_file_bytes = load_settings().max_file_bytes
+    except (OSError, ValueError):
+        st.error("Проверьте MADA_MAX_FILE_BYTES и настройки загрузки документов.")
+    else:
+        with st.container(border=True):
+            targets, standards = st.tabs(["Для анализа", "С требованиями"])
+            with targets:
+                _upload(api, project, "target", max_file_bytes)
+            with standards:
+                _upload(api, project, "standard", max_file_bytes)
 
     st.subheader("Документы проекта")
     documents = api.list_documents(project.id)
@@ -185,11 +206,15 @@ def _analysis(api: BackendClient, project: Project) -> None:
 
     with st.container(border=True):
         options = list(versions)
+        document_positions = {
+            version["document_id"]: index
+            for index, version in enumerate(versions.values())
+        }
         default = next(
             (
-                index
-                for index, value in enumerate(options)
-                if has_purpose(value, "target")
+                document_positions[document_id]
+                for document_id, purpose in reversed(project.purposes.items())
+                if purpose == "target" and document_id in document_positions
             ),
             None,
         )
