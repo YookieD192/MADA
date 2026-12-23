@@ -226,3 +226,5 @@ __marimo__/
 .env.*
 !.env.example
 /.mada-data/
+/.mada-models/
+*.onnx

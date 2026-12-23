@@ -9,6 +9,9 @@ backend/**
 !backend/documents/
 backend/documents/**
 !backend/documents/*.py
+!backend/rag/
+backend/rag/**
+!backend/rag/*.py
 !backend/migrations/
 backend/migrations/**
 !backend/migrations/*.py

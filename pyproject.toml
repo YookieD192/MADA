@@ -11,11 +11,15 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
+    "huggingface-hub",
+    "numpy",
+    "onnxruntime",
     "pypdf",
     "psycopg[binary]",
     "python-docx",
     "python-dotenv",
     "python-multipart",
+    "tokenizers",
     "uvicorn",
     "streamlit",
 ]
