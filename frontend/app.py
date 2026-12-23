@@ -270,6 +270,8 @@ def _reports(api: BackendClient, project: Project) -> None:
         selected = st.selectbox(
             "Отчёты этого сеанса", project.reports, key=selection_key
         )
+        if lookup and report is None:
+            return
         show_report(
             report if report is not None else api.get_report(project.id, selected)
         )
