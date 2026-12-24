@@ -1,0 +1,85 @@
+@startuml
+title MADA — взаимодействие оркестратора, RAG и агентов
+
+participant "AnalysisOrchestrator" as O
+participant "RagService" as RAG
+participant "E5Provider\nONNX CPU" as E5
+database "PostgreSQL\n+ pgvector" as DB
+participant "RequirementsAgent" as Req
+participant "AnalysisAgent" as Analyze
+participant "CorrectionAgent" as Fix
+participant "VerificationAgent" as Verify
+participant "DeepSeekClient\n(JsonLLM)" as LLM
+participant "DeepSeek API" as Cloud
+
+O -> DB : Через AnalysisRepository: первые 12 фрагментов цели\nили меньше; до 2000 символов на фрагмент
+DB --> O : Целевые выдержки и локаторы
+
+group Отбор нормативных выдержек
+  loop До 4 уникальных запросов: начало первых 3 целевых фрагментов и запрос об обязательствах
+    O -> RAG : search(project_id, version_ids, query, limit=4)
+    RAG -> DB : Через RagRepository: проверить версии и полноту векторов модели
+    DB --> RAG : Статусы выбранных версий
+    opt Есть версии с полным набором векторов
+      RAG -> E5 : embed(query, kind="query")
+      E5 --> RAG : Вектор из 384 компонент
+      RAG -> DB : Через RagRepository: косинусный поиск <=>\nпо проекту, готовым версиям и model_id
+      DB --> RAG : До 4 фрагментов с локаторами
+    end
+    RAG --> O : hits, unindexed_version_ids
+    break Версия отсутствует, не проиндексирована или поиск недоступен
+      O -> O : Завершить анализ ошибкой
+    end
+  end
+  O -> O : Удалить дубли по chunk_id,\nограничить выдержки 2000 символами
+end
+
+break Нет нормативных выдержек
+  O -> O : Ошибка no_requirement_sources
+end
+
+O -> Req : Нормативные выдержки
+Req -> LLM : complete(RequirementsOutput)
+LLM -> Cloud : HTTPS /chat/completions
+Cloud --> LLM : JSON
+LLM --> Req : Валидированный ответ
+Req --> O : До 8 ссылок с цитатами требований
+O -> O : Проверить цитаты в нормативной выборке,\nдобавить локаторы, пронумеровать требования
+break Нет явных требований
+  O -> O : Ошибка no_requirements
+end
+
+O -> Analyze : Целевые выдержки и требования
+Analyze -> LLM : complete(AnalysisOutput)
+LLM -> Cloud : HTTPS /chat/completions
+Cloud --> LLM : JSON
+LLM --> Analyze : Валидированный ответ
+Analyze --> O : Кандидаты в нарушения и подтверждения
+O -> O : Проверить номера требований и точность\nцитат в целевой выборке
+
+opt Есть кандидаты в нарушения
+  O -> Fix : Требования и пронумерованные нарушения
+  Fix -> LLM : complete(CorrectionOutput)
+  LLM -> Cloud : HTTPS /chat/completions
+  Cloud --> LLM : JSON
+  LLM --> Fix : Валидированный ответ
+  Fix --> O : По одной рекомендации на нарушение
+end
+
+opt Есть кандидаты в нарушения или подтверждения
+  O -> Verify : Требования, цель, нарушения,\nрекомендации и подтверждения
+  Verify -> LLM : complete(VerificationOutput)
+  LLM -> Cloud : HTTPS /chat/completions
+  Cloud --> LLM : JSON
+  LLM --> Verify : Валидированный ответ
+  Verify --> O : keep, keep_satisfied
+end
+
+O -> O : Назначить статусы требований:\nviolated, satisfied, insufficient_evidence\n(нарушение имеет приоритет)
+
+note over O, Verify
+  Проверка формата, идентификаторов и дословных цитат выполняется в backend.
+  Ошибка LLM, проверки или RAG прерывает обработку.
+  Запись отчёта показана в analysis-sequence.puml.
+end note
+@enduml

@@ -1,0 +1,43 @@
+@startuml
+title MADA — прецеденты локального MVP
+left to right direction
+
+actor "Пользователь Streamlit\n(в том числе эксперт)" as User
+actor "Клиент REST API\n(например, Swagger UI)" as ApiClient
+actor "Оператор CLI" as Operator
+actor "DeepSeek API" as DeepSeek <<внешняя система>>
+
+rectangle MADA {
+  usecase "Подключить существующий\nпроект по UUID" as OpenProject
+  usecase "Загрузить документ и просмотреть\nсписок документов проекта" as Documents
+  usecase "Запустить анализ из Streamlit\nпо последним версиям" as RunUI
+  usecase "Проиндексировать версию" as Index
+  usecase "Выполнить анализ\nвыбранных версий" as Analyze
+  usecase "Прочитать сохранённый\nотчёт по UUID" as Read
+  usecase "Просмотреть доказательства\nи скачать отчёт в JSON" as ReportUI
+  usecase "Добавить версию или\nпросмотреть версии документа" as Versions
+  usecase "Выполнить семантический\nпоиск по версиям" as Search
+  usecase "Применить миграции" as Migrate
+  usecase "Создать проект\nи получить его UUID" as CreateProject
+}
+
+User -- OpenProject
+User -- Documents
+User -- RunUI
+User -- ReportUI
+RunUI ..> Index : <<include>>
+RunUI ..> Analyze : <<include>>
+ReportUI ..> Read : <<include>>
+
+ApiClient -- Documents
+ApiClient -- Versions
+ApiClient -- Index
+ApiClient -- Search
+ApiClient -- Analyze
+ApiClient -- Read
+Analyze -- DeepSeek
+
+Operator -- Migrate
+Operator -- CreateProject
+CreateProject ..> Migrate : <<include>>
+@enduml

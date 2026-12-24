@@ -1,0 +1,135 @@
+@startuml
+title MADA — классы сервисов и моделей отчёта
+hide empty members
+skinparam classAttributeIconSize 0
+
+package "frontend.api" {
+  class BackendClient {
+    +list_documents()
+    +upload()
+    +index()
+    +analyze()
+    +get_report()
+  }
+}
+
+package "backend.documents" {
+  class DocumentService {
+    +upload()
+    +list_documents()
+    +get_document()
+    +list_versions()
+  }
+  interface DocumentStorage <<Protocol>> {
+    +save()
+    +delete()
+  }
+  class FileDocumentStorage
+  class DocumentRepository
+}
+
+package "backend.rag" {
+  class RagService {
+    +index_version()
+    +search()
+  }
+  class RagRepository
+  interface EmbeddingProvider <<Protocol>> {
+    +model_id
+    +embed()
+  }
+  class E5Provider
+  class E5Encoder
+}
+
+package "backend.analysis" {
+  class AnalysisOrchestrator {
+    +run()
+  }
+  class AnalysisRepository {
+    +target()
+    +save()
+    +get()
+  }
+  class RequirementsAgent
+  class AnalysisAgent
+  class CorrectionAgent
+  class VerificationAgent
+  interface JsonLLM <<Protocol>> {
+    +token_usage
+    +complete()
+  }
+  class DeepSeekClient
+}
+
+package "backend.analysis.schemas" {
+  class AnalysisRequest {
+    +version_id
+    +requirement_version_ids
+  }
+  class AnalysisReport {
+    +id
+    +project_id
+    +version_id
+    +status
+    +coverage_status
+  }
+  class AnalysisCoverage
+  class TokenUsage
+  class Requirement {
+    +number
+  }
+  class AssessedRequirement {
+    +status
+  }
+  class Finding {
+    +severity
+    +suggested_fix
+  }
+  class Citation {
+    +chunk_id
+    +source_locator
+    +quote
+  }
+}
+
+DocumentService --> DocumentStorage : storage
+DocumentService ..> DocumentRepository : создаёт в транзакции
+FileDocumentStorage ..|> DocumentStorage
+
+RagService --> EmbeddingProvider : provider
+RagService ..> RagRepository : создаёт в транзакции
+E5Provider ..|> EmbeddingProvider
+E5Provider --> "0..1" E5Encoder : ленивая загрузка
+
+AnalysisOrchestrator --> RagService : rag
+AnalysisOrchestrator --> JsonLLM : llm
+AnalysisOrchestrator ..> AnalysisRepository : через repository()
+AnalysisOrchestrator ..> RequirementsAgent : создаёт и вызывает
+AnalysisOrchestrator ..> AnalysisAgent
+AnalysisOrchestrator ..> CorrectionAgent
+AnalysisOrchestrator ..> VerificationAgent
+RequirementsAgent ..> JsonLLM
+AnalysisAgent ..> JsonLLM
+CorrectionAgent ..> JsonLLM
+VerificationAgent ..> JsonLLM
+DeepSeekClient ..|> JsonLLM
+
+AnalysisOrchestrator ..> AnalysisRequest : принимает
+AnalysisOrchestrator ..> AnalysisReport : формирует
+AnalysisRepository ..> AnalysisReport : сохраняет и читает
+AnalysisReport --> "0..*" AssessedRequirement : requirements
+AnalysisReport --> "0..*" Finding : findings
+AnalysisReport --> "0..1" AnalysisCoverage : coverage
+AnalysisReport --> "0..1" TokenUsage : token_usage
+AssessedRequirement --|> Requirement
+Requirement --> "1" Citation : source
+AssessedRequirement --> "0..1" Citation : evidence
+Finding --> "1" Requirement : requirement
+Finding --> "1" Citation : evidence
+
+note bottom of BackendClient
+  Вызывает маршруты FastAPI по HTTP
+  и получает ответы как dict или list.
+end note
+@enduml

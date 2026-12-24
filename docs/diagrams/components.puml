@@ -1,0 +1,47 @@
+@startuml
+title MADA — компоненты приложения
+left to right direction
+
+actor "Пользователь" as User
+component "Streamlit\nfrontend/app.py, report.py" as UI
+component "BackendClient\nfrontend/api.py" as Client
+
+package "Backend" {
+  component "FastAPI\nbackend/main.py" as API
+  component "Документы\nDocumentService" as Docs
+  component "Извлечение текста и локаторов\nподпроцесс extractors" as Extract
+  component "Разбиение текста\nchunk_text()" as Chunk
+  component "RAG\nRagService" as RAG
+  component "Локальные эмбеддинги\nE5Provider / ONNX Runtime CPU" as E5
+  component "Анализ\nAnalysisOrchestrator" as Analysis
+  component "Четыре агента\nbackend/analysis/agents.py" as Agents
+  component "DeepSeekClient" as LLM
+  component "SQL-репозитории\nDocumentRepository, RagRepository,\nAnalysisRepository" as Repos
+  component "CLI миграций\nbackend.migrations" as CLI
+}
+
+folder "Файловое хранилище\nоригиналов" as Storage
+database "PostgreSQL + pgvector\nПроекты, версии, фрагменты,\nвекторы и отчёты" as DB
+cloud "DeepSeek API" as Cloud
+
+User --> UI : браузер
+UI --> Client
+Client --> API : HTTP / REST
+API --> Docs : documents router
+API --> RAG : rag router
+API --> Analysis : analysis router
+API --> Repos : чтение отчёта
+Docs --> Extract : извлечение
+Docs --> Chunk : фрагменты с локаторами
+Docs --> Storage : FileDocumentStorage
+Docs --> Repos : метаданные,\nтекст и фрагменты
+RAG --> E5 : passage / query
+RAG --> Repos : индексация и поиск
+Analysis --> RAG : нормативные выдержки
+Analysis --> Agents : оркестрация вызовов
+Analysis --> Repos : выборка цели,\nсохранение отчёта
+Agents --> LLM : JsonLLM
+LLM --> Cloud : HTTPS / JSON
+Repos --> DB : Psycopg
+CLI --> DB : схема и проекты
+@enduml

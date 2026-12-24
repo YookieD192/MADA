@@ -1,0 +1,84 @@
+@startuml
+title MADA — запуск анализа и открытие отчёта
+
+actor "Пользователь" as User
+participant "Streamlit\nBackendClient" as UI
+participant "FastAPI" as API
+participant "RagService" as RAG
+participant "AnalysisOrchestrator" as Analysis
+participant "AnalysisRepository" as Repo
+database "PostgreSQL\n+ pgvector" as DB
+
+note over UI, API
+  Пути API показаны относительно /projects/{project_id}.
+  Целевой и нормативные документы уже загружены.
+end note
+User -> UI : Открыть форму анализа
+UI -> API : GET /documents
+API -> DB : Через DocumentRepository: документы и последние версии
+DB --> API : Метаданные
+API --> UI : Список документов
+User -> UI : Выбрать цель и 1–10 нормативных документов,\nзапустить анализ
+
+loop Для каждой выбранной нормативной версии
+  UI -> API : POST /rag/versions/{version_id}/index
+  API -> RAG : index_version(project_id, version_id)
+  RAG -> DB : Прочитать фрагменты через RagRepository
+  RAG -> RAG : Вычислить passage-векторы локальной E5
+  RAG -> DB : Записать векторы через RagRepository
+  RAG --> API : IndexResult либо ошибка
+  API --> UI : Результат индексации
+  break Ошибка индексации
+    UI --> User : Показать ошибку
+  end
+end
+
+UI -> API : POST /analyses\nversion_id, requirement_version_ids
+API -> API : Проверить запрос и настройки DeepSeek
+break Запрос или настройки отклонены
+  API --> UI : HTTP-ошибка без UUID отчёта
+  UI --> User : Показать ошибку
+end
+API -> Analysis : run(project_id, request)
+Analysis -> Repo : target(project_id, version_id)
+Repo -> DB : Проверить версию цели и выбрать первые фрагменты
+DB --> Repo : Метаданные и фрагменты
+Repo --> Analysis : Ограниченная выборка цели либо ошибка
+
+alt Ошибка до получения целевой версии
+  Analysis --> API : AnalysisError
+  API --> UI : HTTP-ошибка без UUID отчёта
+else Целевая версия получена
+  group RAG и агенты
+    Analysis -> RAG : search() по выбранным нормативным версиям
+    RAG --> Analysis : Выдержки и локаторы либо ошибка
+    ref over Analysis : Условия и вызовы агентов см. в agents-rag.puml
+  end
+  Analysis -> Repo : save(report) со статусом completed или failed
+  Repo -> DB : INSERT в analysis_reports (JSONB)
+  DB --> Repo : Результат записи
+  Repo --> Analysis : Запись подтверждена либо ошибка
+  alt Успешный анализ и запись
+    Analysis --> API : AnalysisReport
+    API --> UI : HTTP 201 с id отчёта
+  else Анализ завершился ошибкой, отчёт записан
+    Analysis --> API : AnalysisError с analysis_id
+    API --> UI : HTTP-ошибка с analysis_id
+  else Ошибка записи
+    Analysis --> API : AnalysisError
+    API --> UI : HTTP-ошибка без UUID отчёта
+  end
+end
+
+alt Получен UUID сохранённого отчёта
+  UI -> API : GET /analyses/{analysis_id}
+  API -> Repo : get(project_id, analysis_id)
+  Repo -> DB : Прочитать JSONB в границах проекта
+  DB --> Repo : Сохранённый отчёт
+  Repo --> API : AnalysisReport
+  API --> UI : HTTP 200 и отчёт
+  UI --> User : Показать отчёт и предложить скачать JSON
+else Ответ об ошибке без UUID
+  UI --> User : Показать ошибку
+end
+@enduml

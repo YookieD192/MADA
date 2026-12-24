@@ -1,0 +1,52 @@
+@startuml
+title MADA — локальное развёртывание Docker Compose
+left to right direction
+
+node "Локальный компьютер" as Host {
+  node "Хост" as Local {
+    artifact "Браузер" as Browser
+    artifact "PowerShell / терминал\ndocker compose exec backend" as Terminal
+    folder "Каталог оригиналов\n./.mada-data по умолчанию" as Originals
+  }
+
+  node "Docker Compose\nСеть проекта" as Compose {
+    node "Контейнер frontend" as Front {
+      artifact "Streamlit\nfrontend/app.py\n:8501" as App
+    }
+    node "Контейнер backend" as Back {
+      artifact "Uvicorn / FastAPI\nbackend.main:app\n:8000" as API
+      artifact "Извлечение текста\nподпроцесс Python" as Worker
+      artifact "multilingual E5\nONNX Runtime CPU" as E5
+      artifact "CLI\npython -m backend.migrations" as CLI
+    }
+    node "Контейнер db" as DbNode {
+      database "PostgreSQL 16\npgvector 0.8.2\n:5432" as DB
+    }
+  }
+
+  folder "Именованный том model_cache" as ModelCache
+  folder "Именованный том postgres_data" as PgData
+}
+
+cloud "DeepSeek API" as DeepSeek
+cloud "Hugging Face Hub" as HF
+
+Browser --> App : HTTP / WebSocket\n127.0.0.1:8501 по умолчанию
+Browser --> API : HTTP / Swagger UI\n127.0.0.1:8000
+Terminal --> CLI : ручной запуск
+App --> API : REST / HTTP\nbackend:8000
+API --> DB : Psycopg\ndb:5432
+CLI --> DB : миграции и создание проекта
+API --> Worker : дочерний процесс
+API --> E5 : вызов в процессе backend
+API --> Originals : bind mount\n/app/document-storage
+E5 --> ModelCache : /app/model-cache
+DB --> PgData : /var/lib/postgresql/data
+API --> DeepSeek : HTTPS /chat/completions
+E5 ..> HF : HTTPS, загрузка файлов модели\nпри отсутствии в кеше и доступной сети
+
+note bottom of DbNode
+  Порт PostgreSQL опубликован на 127.0.0.1:5432 по умолчанию.
+  Скрипт инициализации vector подключён в режиме ro.
+end note
+@enduml
