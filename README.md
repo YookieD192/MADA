@@ -45,14 +45,17 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 ## Запуск приложения через Docker Compose
 
+Перед первым запуском создайте каталог оригиналов, если он ещё не существует. По умолчанию это `.mada-data/`. При заданном `MADA_DOCUMENT_STORAGE` используйте указанный там путь. На Linux и при запуске Docker Engine напрямую в WSL проверьте, что UID/GID `10001:10001` может писать в этот каталог. Иначе сервис пройдёт проверку состояния, но загрузка файла завершится HTTP 500.
+
 ```powershell
+New-Item -ItemType Directory -Force .mada-data | Out-Null
 docker compose config --quiet
 docker compose up -d --build --wait
 docker compose exec backend python -m backend.migrations --create-project "Локальный проект"
 docker compose ps
 ```
 
-Откройте интерфейс на `http://127.0.0.1:8501`. В разделе «Рабочая область» вставьте UUID, который вернула команда создания проекта. Для существующего проекта выполните `docker compose exec backend python -m backend.migrations` и используйте его UUID. Если порт интерфейса занят, измените `MADA_FRONTEND_PORT` в `.env`. Проверки состояния сервисов должны показать `healthy` для `frontend`, `backend` и `db`.
+Откройте интерфейс на `http://127.0.0.1:8501`. В разделе «Рабочая область» вставьте UUID, который вернула команда создания проекта. Чтобы повторно открыть существующий проект, используйте UUID, сохранённый при его создании. Если порт интерфейса занят, измените `MADA_FRONTEND_PORT` в `.env`. Проверки состояния сервисов должны показать `healthy` для `frontend`, `backend` и `db`.
 
 В сети Compose Streamlit вызывает FastAPI по `http://backend:8000`. Swagger доступен с хоста на `http://127.0.0.1:8000/docs`. Backend подключается к `db:5432`. Для подключения к PostgreSQL с хоста используется `127.0.0.1:5432` по умолчанию. Внешний порт PostgreSQL задаётся через `POSTGRES_PORT` в `.env`.
 
