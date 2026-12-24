@@ -1,3 +1,5 @@
+"""Синхронный HTTP-клиент Streamlit для REST API FastAPI."""
+
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -37,16 +39,21 @@ _HTTP_ERRORS = {
 
 
 def error_message(code: str | None, status: int = 0) -> str:
+    """Подобрать сообщение интерфейса по безопасному code или HTTP status."""
     return _ERROR_CODES.get(code, _HTTP_ERRORS.get(status, "Backend вернул ошибку."))
 
 
 class BackendError(Exception):
+    """Ошибка обращения к REST API с необязательным UUID отчёта об анализе."""
+
     def __init__(self, message: str, analysis_id: str | None = None) -> None:
         super().__init__(message)
         self.analysis_id = analysis_id
 
 
 class BackendClient:
+    """Клиент MADA поверх переданного httpx.Client."""
+
     def __init__(self, http: httpx.Client) -> None:
         self.http = http
 
@@ -59,6 +66,11 @@ class BackendClient:
         read_timeout: int = 45,
         **kwargs,
     ) -> Payload:
+        """Отправить HTTP-запрос и проверить тип JSON-ответа.
+
+        Таймаут, ошибка сети, ошибочный HTTP-статус или неожиданный тип JSON
+        приводят к BackendError. Если API вернул UUID отчёта об ошибке, он сохраняется.
+        """
         try:
             response = self.http.request(
                 method, path, timeout=httpx.Timeout(read_timeout, connect=5), **kwargs
@@ -90,9 +102,15 @@ class BackendClient:
         return data
 
     def list_documents(self, project_id: str) -> list[dict]:
+        """Получить документы project_id с последними версиями."""
         return self._request("GET", f"/projects/{project_id}/documents", list)
 
     def upload(self, project_id: str, filename: str, content: bytes) -> dict:
+        """Отправить content под именем filename в project_id.
+
+        Возвращает метаданные новой или существующей идентичной версии.
+        При ошибке загрузки возбуждается BackendError.
+        """
         return self._request(
             "POST",
             f"/projects/{project_id}/documents",
@@ -102,6 +120,11 @@ class BackendClient:
         )
 
     def index(self, project_id: str, version_id: str) -> None:
+        """Вызвать индексацию version_id внутри project_id.
+
+        Ответ используется для подтверждения результата. Ошибка передаётся
+        как BackendError.
+        """
         self._request(
             "POST",
             f"/projects/{project_id}/rag/versions/{version_id}/index",
@@ -112,6 +135,11 @@ class BackendClient:
     def analyze(
         self, project_id: str, target_id: str, requirement_ids: list[str]
     ) -> dict:
+        """Запросить анализ target_id в project_id по версиям requirement_ids.
+
+        Возвращает сохранённый результат анализа. При сбое передаёт BackendError.
+        Если отчёт о сбое сохранён, исключение содержит его UUID.
+        """
         return self._request(
             "POST",
             f"/projects/{project_id}/analyses",
@@ -121,6 +149,10 @@ class BackendClient:
         )
 
     def get_report(self, project_id: str, report_id: str) -> dict:
+        """Получить сохранённый report_id из project_id.
+
+        Недоступный отчёт или ошибка запроса приводят к BackendError.
+        """
         return self._request(
             "GET", f"/projects/{project_id}/analyses/{report_id}", dict
         )
@@ -128,6 +160,7 @@ class BackendClient:
 
 @contextmanager
 def backend_client() -> Iterator[BackendClient]:
+    """Открыть клиент для MADA_BACKEND_URL и закрыть его при выходе из контекста."""
     url = os.environ.get("MADA_BACKEND_URL", "http://127.0.0.1:8000")
     with httpx.Client(base_url=url, trust_env=False) as http:
         yield BackendClient(http)

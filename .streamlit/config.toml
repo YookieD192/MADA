@@ -1,6 +1,10 @@
 [browser]
 gatherUsageStats = false
 
+[server]
+# Transport cap for 100 MiB files plus multipart metadata. The widget uses the MADA limit.
+maxUploadSize = 101
+
 [client]
 toolbarMode = "minimal"
 showErrorDetails = "none"

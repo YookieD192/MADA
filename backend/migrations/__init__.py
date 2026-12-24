@@ -1,3 +1,5 @@
+"""Последовательное применение версионированных SQL-миграций PostgreSQL."""
+
 from pathlib import Path
 
 from psycopg import Connection
@@ -6,6 +8,12 @@ _SQL_DIRECTORY = Path(__file__).with_name("sql")
 
 
 def migrate(connection: Connection) -> list[str]:
+    """Применить ещё не выполненные миграции через connection.
+
+    Возвращает имена применённых файлов без расширения. Миграции
+    и запись о них выполняются в одной транзакции под advisory lock.
+    Ошибки файловой системы и PostgreSQL передаются вызывающему.
+    """
     applied: list[str] = []
     with connection.transaction():
         connection.execute("SELECT pg_advisory_xact_lock(716205037)")

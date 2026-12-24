@@ -1,3 +1,5 @@
+"""Разбиение извлечённого текста с сохранением привязки к оригиналу."""
+
 from bisect import bisect_right
 from dataclasses import dataclass
 
@@ -10,12 +12,16 @@ _MAX_CHUNK_CHARACTERS = 8_000_000
 
 @dataclass(frozen=True)
 class Segment:
+    """Текстовый блок и его исходное положение, например страница PDF или абзац DOCX."""
+
     text: str
     locator: dict
 
 
 @dataclass(frozen=True)
 class Chunk:
+    """Фрагмент текста и локатор с диапазонами символов и, для TXT и Markdown, строк."""
+
     content: str
     locator: dict
 
@@ -23,6 +29,13 @@ class Chunk:
 def chunk_text(
     segments: list[Segment], settings: DocumentSettings
 ) -> tuple[str, list[Chunk]]:
+    """Разбить segments на фрагменты с перекрытием из settings.
+
+    Возвращает сшитый текст и список фрагментов в исходном порядке.
+    Смещения символов отсчитываются от нуля, конец диапазона исключён.
+    Номера строк отсчитываются от единицы. При превышении лимита числа
+    фрагментов или их суммарной длины возбуждается DocumentError со статусом 422.
+    """
     chunks: list[Chunk] = []
     document_offset = 0
     chunk_characters = 0

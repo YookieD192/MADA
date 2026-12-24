@@ -1,3 +1,5 @@
+"""Оркестрация индексации и поиска в заданном проекте через E5 и pgvector."""
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from itertools import batched
@@ -18,11 +20,14 @@ from backend.rag.schemas import IndexResult, SearchRequest, SearchResult
 
 
 class RagService:
+    """Семантический поиск с переданным провайдером эмбеддингов provider."""
+
     def __init__(self, provider: EmbeddingProvider) -> None:
         self.provider = provider
 
     @contextmanager
     def _repository(self) -> Iterator[RagRepository]:
+        """Открыть транзакцию поиска и преобразовать сбой PostgreSQL в RagError."""
         try:
             with connect(load_database_config()) as connection:
                 connection.execute("SET LOCAL statement_timeout = '30s'")
@@ -31,6 +36,12 @@ class RagService:
             raise RagError(503, "Retrieval database is unavailable") from None
 
     def index_version(self, project_id: UUID, version_id: UUID) -> IndexResult:
+        """Построить индекс выбранной version_id внутри project_id.
+
+        Возвращает IndexResult с моделью и числом фрагментов. Повторный запуск
+        заменяет векторы текущей модели. Неизвестная версия, неполные исходные
+        фрагменты и сбой базы или модели приводят к RagError.
+        """
         model_id = self.provider.model_id
         with self._repository() as repository:
             document_id, expected = repository.require_version(project_id, version_id)
@@ -56,7 +67,12 @@ class RagService:
         )
 
     def search(self, project_id: UUID, request: SearchRequest) -> SearchResult:
-        """Retrieve from the caller's explicit version scope within a project."""
+        """Найти релевантные фрагменты по request среди выбранных версий project_id.
+
+        Возвращает совпадения и список версий с неполным индексом.
+        Неизвестная версия, выход за границы проекта, слишком длинный запрос
+        или недоступность модели и PostgreSQL приводят к RagError.
+        """
         model_id = self.provider.model_id
         version_ids = list(dict.fromkeys(request.version_ids))
         with self._repository() as repository:

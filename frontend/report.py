@@ -1,3 +1,5 @@
+"""Показ результатов, источников, охвата анализа и экспорт ответа API."""
+
 import json
 from collections import Counter
 
@@ -19,6 +21,7 @@ SEVERITIES = {
 
 
 def _location(locator: dict) -> str:
+    """Представить координаты страницы, абзаца, ячейки или строк в читаемом виде."""
     if "page" in locator:
         return f"Страница {locator['page']}"
     if "paragraph" in locator:
@@ -37,10 +40,10 @@ def _citation(title: str, citation: dict | None) -> None:
         return
     st.markdown(f"**{title}**")
     st.text(citation["quote"])
-    st.caption(
-        f"{_location(citation['source_locator'])} · Версия {citation['version_id']}"
-    )
-    st.caption(f"Документ {citation['document_id']} · Фрагмент {citation['chunk_id']}")
+    st.caption(_location(citation["source_locator"]))
+    st.caption(f"Документ · {citation['document_id']}")
+    st.caption(f"Версия · {citation['version_id']}")
+    st.caption(f"Фрагмент · {citation['chunk_id']}")
 
 
 def _coverage(report: dict) -> None:
@@ -90,8 +93,15 @@ def _coverage(report: dict) -> None:
 
 
 def show_report(report: dict) -> None:
+    """Отобразить report и дать скачать исходный JSON ответа API.
+
+    Показывает статусы, доказательства, предложения и сведения об охвате.
+    Для неудачного анализа отображает безопасный код ошибки.
+    """
     st.subheader("Отчёт об анализе")
-    st.caption(f"UUID отчёта · {report['id']}  |  Версия цели · {report['version_id']}")
+    st.caption("UUID отчёта")
+    st.code(report["id"], language=None, wrap_lines=True)
+    st.caption(f"Версия цели · {report['version_id']}")
     st.download_button(
         "Скачать отчёт JSON",
         data=json.dumps(report, ensure_ascii=False, indent=2),

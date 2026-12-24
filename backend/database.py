@@ -1,3 +1,5 @@
+"""Чтение настроек PostgreSQL, открытие подключений и проверка расширения pgvector."""
+
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,11 +11,13 @@ _ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 class DatabaseConfigError(ValueError):
-    """The database settings are incomplete or invalid."""
+    """Настройки PostgreSQL неполны, некорректны или недоступны."""
 
 
 @dataclass(frozen=True)
 class DatabaseConfig:
+    """Параметры подключения PostgreSQL. Пароль исключён из представления объекта."""
+
     dbname: str
     user: str
     password: str = field(repr=False)
@@ -22,6 +26,11 @@ class DatabaseConfig:
 
 
 def load_database_config() -> DatabaseConfig:
+    """Загрузить параметры подключения из .env и окружения.
+
+    Окружение имеет приоритет. Возвращает DatabaseConfig.
+    При отсутствии или некорректности настроек возбуждается DatabaseConfigError.
+    """
     try:
         local_env = dotenv_values(_ENV_FILE)
     except (OSError, UnicodeError):
@@ -54,6 +63,11 @@ def load_database_config() -> DatabaseConfig:
 
 
 def connect(config: DatabaseConfig) -> psycopg.Connection:
+    """Открыть psycopg.Connection с параметрами config и таймаутами.
+
+    Вызывающая сторона закрывает соединение и управляет транзакцией.
+    Ошибки подключения передаются как psycopg.Error.
+    """
     return psycopg.connect(
         dbname=config.dbname,
         user=config.user,
@@ -66,6 +80,7 @@ def connect(config: DatabaseConfig) -> psycopg.Connection:
 
 
 def database_is_ready() -> bool:
+    """Вернуть True, если PostgreSQL доступен и в текущей базе включён pgvector."""
     try:
         with (
             connect(load_database_config()) as connection,

@@ -1,3 +1,5 @@
+"""Допустимые коды ошибок анализа и тип ошибки для преобразования в HTTP."""
+
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -25,6 +27,8 @@ AnalysisErrorCode = Literal[
 
 
 class AnalysisError(Exception):
+    """Ошибка анализа с HTTP-статусом, безопасным кодом и необязательным UUID отчёта."""
+
     def __init__(self, status_code: int, code: AnalysisErrorCode, message: str) -> None:
         if code not in get_args(AnalysisErrorCode):
             status_code, code, message = (

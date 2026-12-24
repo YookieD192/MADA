@@ -1,3 +1,5 @@
+"""Настройки загрузки и разбиения документов, общие для FastAPI и Streamlit."""
+
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +12,12 @@ MIB = 1024 * 1024
 
 @dataclass(frozen=True)
 class DocumentSettings:
+    """Путь к оригиналам, предельный размер файла и параметры фрагментации.
+
+    Размер файла задан в байтах. Размер фрагмента и перекрытие заданы
+    в символах. Недопустимые границы приводят к ValueError.
+    """
+
     storage_root: Path
     max_file_bytes: int = 20 * MIB
     chunk_size: int = 1000
@@ -25,6 +33,11 @@ class DocumentSettings:
 
 
 def load_settings() -> DocumentSettings:
+    """Прочитать настройки из корневого .env и окружения процесса.
+
+    Значения окружения имеют приоритет. Возвращает DocumentSettings.
+    Ошибки чтения файла и недопустимые числовые настройки передаются вызывающему.
+    """
     values = {**dotenv_values(_PROJECT_ROOT / ".env"), **os.environ}
     return DocumentSettings(
         storage_root=_PROJECT_ROOT

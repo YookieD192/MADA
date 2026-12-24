@@ -1,3 +1,5 @@
+"""Запросы PostgreSQL и pgvector для индексов, поиска и локаторов."""
+
 from uuid import UUID
 
 from psycopg import Connection
@@ -9,12 +11,19 @@ from backend.rag.schemas import SearchHit
 
 
 class RagRepository:
+    """Запросы RAG в транзакции переданного подключения PostgreSQL."""
+
     def __init__(self, connection: Connection) -> None:
         self.connection = connection
 
     def require_version(
         self, project_id: UUID, version_id: UUID, *, lock: bool = False
     ) -> tuple[UUID, int]:
+        """Вернуть UUID документа и число фрагментов version_id внутри project_id.
+
+        lock=True блокирует версию для записи индекса. Версия вне проекта или
+        отсутствующая версия приводит к RagError со статусом 404.
+        """
         query = """
             SELECT d.id, v.chunk_count
             FROM document_versions AS v JOIN documents AS d ON d.id = v.document_id
@@ -28,6 +37,7 @@ class RagRepository:
         return row
 
     def chunks(self, version_id: UUID) -> list[tuple[UUID, str]]:
+        """Вернуть пары UUID и текста фрагментов version_id в порядке номера."""
         return self.connection.execute(
             "SELECT id, content FROM document_chunks WHERE version_id = %s "
             "ORDER BY chunk_number",
@@ -35,6 +45,10 @@ class RagRepository:
         ).fetchall()
 
     def store(self, model_id: str, embeddings: list[tuple[UUID, Vector]]) -> None:
+        """Записать пары UUID фрагмента и вектора из embeddings для model_id.
+
+        При конфликте ключа фрагмента и модели заменить вектор в текущей транзакции.
+        """
         with self.connection.cursor() as cursor:
             cursor.executemany(
                 """
@@ -49,6 +63,11 @@ class RagRepository:
     def indexed_versions(
         self, project_id: UUID, version_ids: list[UUID], model_id: str
     ) -> dict[UUID, bool]:
+        """Вернуть признаки полноты индекса для запрошенных версий в проекте.
+
+        Проверяет число фрагментов и число векторов модели model_id.
+        Версии, отсутствующие в project_id, не включаются в результат.
+        """
         rows = self.connection.execute(
             """
             SELECT v.id, count(c.id) = v.chunk_count
@@ -73,6 +92,11 @@ class RagRepository:
         limit: int,
         min_similarity: float,
     ) -> list[SearchHit]:
+        """Найти до limit фрагментов в указанных версиях проекта для модели model_id.
+
+        Результаты сортируются по косинусной близости к vector и UUID фрагмента.
+        В выдачу входят только совпадения с оценкой не ниже min_similarity.
+        """
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
                 """

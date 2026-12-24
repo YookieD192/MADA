@@ -224,6 +224,19 @@ def test_storage_key_is_generated_and_cannot_traverse(tmp_path):
     assert not (storage.root / key).exists()
 
 
+def test_parser_timeout_releases_worker_slot(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(extractors, "_PARSER_TIMEOUT", 0)
+        for _ in range(3):
+            with pytest.raises(DocumentError, match="processing timed out") as error:
+                extract(b"synthetic text", "txt")
+            assert error.value.status_code == 422
+
+    assert extract(b"synthetic text", "txt") == [
+        Segment("synthetic text", {"kind": "txt"})
+    ]
+
+
 def test_upload_limits_actual_file_and_streamed_body(tmp_path):
     settings = DocumentSettings(tmp_path, max_file_bytes=128)
     service = DocumentService(settings, FileDocumentStorage(tmp_path))

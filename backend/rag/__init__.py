@@ -1,1 +1,1 @@
-"""Local document indexing and scoped semantic retrieval."""
+"""Семантическая индексация и поиск фрагментов по версиям документов."""

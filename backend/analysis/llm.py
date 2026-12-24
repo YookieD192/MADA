@@ -1,3 +1,5 @@
+"""JSON-клиент DeepSeek, конфигурация провайдера и учёт токенов на запрос анализа."""
+
 import os
 from dataclasses import dataclass
 from typing import Protocol
@@ -12,6 +14,7 @@ _ENDPOINT = "https://api.deepseek.com/chat/completions"
 
 
 def invalid_output() -> AnalysisError:
+    """Создать безопасную ошибку провайдера для невалидного результата."""
     return AnalysisError(
         502, "invalid_llm_output", "DeepSeek returned an invalid answer"
     )
@@ -19,6 +22,8 @@ def invalid_output() -> AnalysisError:
 
 @dataclass(frozen=True)
 class DeepSeekConfig:
+    """Ключ, модель, сетевой таймаут и максимальное число токенов ответа DeepSeek."""
+
     api_key: SecretStr
     model: str = "deepseek-flash"
     timeout: float = 60
@@ -26,6 +31,11 @@ class DeepSeekConfig:
 
     @classmethod
     def from_env(cls) -> "DeepSeekConfig":
+        """Прочитать и проверить параметры DeepSeek из окружения процесса.
+
+        Возвращает конфигурацию с защищённым представлением ключа.
+        Отсутствующий ключ или некорректные параметры приводят к AnalysisError.
+        """
         key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
         if not key:
             raise AnalysisError(503, "missing_api_key", "DEEPSEEK_API_KEY is not set")
@@ -51,6 +61,8 @@ class DeepSeekConfig:
 
 
 class JsonLLM(Protocol):
+    """Контракт структурированных ответов модели и статистики вызовов для агентов."""
+
     @property
     def token_usage(self) -> TokenUsage: ...
 
@@ -60,12 +72,16 @@ class JsonLLM(Protocol):
 
 
 class DeepSeekUsage(BaseModel):
+    """Проверяемые счётчики входных, выходных и суммарных токенов одного ответа."""
+
     prompt_tokens: NonNegativeInt
     completion_tokens: NonNegativeInt
     total_tokens: NonNegativeInt
 
 
 class DeepSeekClient:
+    """Клиент DeepSeek для одного запуска анализа на базе http и config."""
+
     def __init__(self, http: httpx.Client, config: DeepSeekConfig) -> None:
         self.http = http
         self.config = config
@@ -74,6 +90,11 @@ class DeepSeekClient:
 
     @property
     def token_usage(self) -> TokenUsage:
+        """Вернуть счётчики вызовов и суммы по ответам с корректным usage.
+
+        Если провайдер не прислал ни одного корректного набора счётчиков,
+        суммы токенов отсутствуют.
+        """
         return TokenUsage(
             calls=self._calls,
             calls_with_usage=len(self._usage),
@@ -91,6 +112,12 @@ class DeepSeekClient:
     def complete[Output: BaseModel](
         self, system: str, data: BaseModel, output: type[Output]
     ) -> Output:
+        """Отправить системную инструкцию system и структурированный запрос data.
+
+        Возвращает JSON-ответ, проверенный моделью output. Сетевые ошибки,
+        ошибки провайдера, прерванный вывод и нарушения схемы приводят к
+        AnalysisError с безопасным сообщением и кодом.
+        """
         self._calls += 1
         try:
             response = self.http.post(
