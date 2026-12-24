@@ -237,6 +237,40 @@ def test_parser_timeout_releases_worker_slot(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("filename", "data", "status", "detail"),
+    [
+        ("", b"", 422, "Invalid original filename"),
+        ("a" * 252 + ".txt", b"", 422, "Invalid original filename"),
+        (" file.txt", b"", 422, "Invalid original filename"),
+        ("file.txt ", b"", 422, "Invalid original filename"),
+        (".", b"", 422, "Invalid original filename"),
+        ("..", b"", 422, "Invalid original filename"),
+        ("bad\u200b.txt", b"", 422, "Invalid original filename"),
+        ("file.exe", b"", 415, "Supported formats are PDF, DOCX, TXT and Markdown"),
+        ("file.txt", b"", 422, "File is empty"),
+        ("file.txt", b"a" * 129, 413, "File exceeds the upload limit"),
+    ],
+)
+def test_prepare_validation_errors(tmp_path, filename, data, status, detail):
+    settings = DocumentSettings(tmp_path, max_file_bytes=128)
+    service = DocumentService(settings, FileDocumentStorage(tmp_path))
+
+    with pytest.raises(DocumentError) as error:
+        service._prepare(filename, data)
+    assert (error.value.status_code, str(error.value)) == (status, detail)
+
+
+def test_prepare_accepts_exact_limits(tmp_path):
+    settings = DocumentSettings(tmp_path, max_file_bytes=128)
+    service = DocumentService(settings, FileDocumentStorage(tmp_path))
+    filename = "a" * 251 + ".TXT"
+
+    prepared = service._prepare(filename, b"a" * 128)
+    assert prepared.filename == filename
+    assert prepared.format == "txt"
+
+
 def test_upload_limits_actual_file_and_streamed_body(tmp_path):
     settings = DocumentSettings(tmp_path, max_file_bytes=128)
     service = DocumentService(settings, FileDocumentStorage(tmp_path))

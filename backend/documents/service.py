@@ -45,27 +45,38 @@ class DocumentService:
         except (DatabaseConfigError, psycopg.Error):
             raise DocumentError(503, "Document database is unavailable") from None
 
-    def _prepare(self, filename: str, data: bytes) -> PreparedDocument:
-        """Проверить имя и байты файла, затем подготовить текст и фрагменты версии."""
-        if (
-            not 1 <= len(filename) <= 255
-            or filename != filename.strip()
-            or filename in {".", ".."}
-            or any(
-                char in "/\\:" or unicodedata.category(char).startswith("C")
-                for char in filename
-            )
-        ):
+    @staticmethod
+    def _validate_filename(filename: str) -> str:
+        """Проверить имя файла и вернуть формат по расширению."""
+        if not 1 <= len(filename) <= 255:
             raise DocumentError(422, "Invalid original filename")
+        if filename != filename.strip():
+            raise DocumentError(422, "Invalid original filename")
+        if filename in {".", ".."}:
+            raise DocumentError(422, "Invalid original filename")
+        for char in filename:
+            if char in "/\\:":
+                raise DocumentError(422, "Invalid original filename")
+            if unicodedata.category(char).startswith("C"):
+                raise DocumentError(422, "Invalid original filename")
+
         format = _FORMATS.get(PurePath(filename).suffix.lower())
         if format is None:
             raise DocumentError(
                 415, "Supported formats are PDF, DOCX, TXT and Markdown"
             )
+        return format
+
+    def _validate_file_data(self, data: bytes) -> None:
         if not data:
             raise DocumentError(422, "File is empty")
         if len(data) > self.settings.max_file_bytes:
             raise DocumentError(413, "File exceeds the upload limit")
+
+    def _prepare(self, filename: str, data: bytes) -> PreparedDocument:
+        """Проверить имя и байты файла, затем подготовить текст и фрагменты версии."""
+        format = self._validate_filename(filename)
+        self._validate_file_data(data)
 
         digest = hashlib.sha256(data).hexdigest()
         segments = extract(data, format)
