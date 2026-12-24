@@ -69,7 +69,6 @@ def _workspace(
                         record.name = name.strip()
                     st.session_state["next_project"] = project_id
                     st.rerun()
-        st.caption("UUID выдаёт команда создания проекта на backend.")
     if project is not None:
         with st.container(border=True):
             st.subheader("Активный проект")
